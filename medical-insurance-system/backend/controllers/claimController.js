@@ -1,4 +1,5 @@
 const { unlink } = require('node:fs/promises');
+const { resolve, relative } = require('node:path');
 const mongoose = require('mongoose');
 const Application = require('../models/Application');
 const Claim = require('../models/Claim');
@@ -7,9 +8,16 @@ const Hospital = require('../models/Hospital');
 exports.fileClaim = async (req, res) => {
   const rejectClaim = async (status, msg) => {
     if (req.file) {
-      await unlink(req.file.path).catch((error) => {
-        if (error.code !== 'ENOENT') console.error('Claim upload cleanup failed:', error.code);
-      });
+      const claimsUploadRoot = resolve('uploads/claims');
+      const candidatePath = resolve(req.file.path);
+      const rel = relative(claimsUploadRoot, candidatePath);
+      if (rel && !rel.startsWith('..') && !rel.startsWith('/') && !rel.startsWith('\\')) {
+        await unlink(candidatePath).catch((error) => {
+          if (error.code !== 'ENOENT') console.error('Claim upload cleanup failed:', error.code);
+        });
+      } else {
+        console.error('Claim upload cleanup blocked: invalid file path');
+      }
     }
     return res.status(status).json({ msg });
   };
