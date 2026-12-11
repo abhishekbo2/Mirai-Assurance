@@ -19,7 +19,7 @@ exports.fileClaim = async (req, res) => {
     if (!req.file) return res.status(400).json({ msg: 'Please upload a bill' });
 
     const application = mongoose.isObjectIdOrHexString(applicationId)
-      && await Application.exists({ _id: applicationId, user: req.user.id });
+      && await Application.exists({ _id: { $eq: applicationId }, user: req.user.id });
     if (!application) return rejectClaim(404, 'Application not found.');
 
     let hospital;
