@@ -9,6 +9,8 @@ const applicationSchema = new mongoose.Schema({
   appliedDate: { type: Date, default: Date.now },
   paymentDate:{type: Date },
   razorpayOrderId: { type: String, default: null },
+  razorpayOrderAmount: { type: Number, default: null },
+  razorpayOrderCurrency: { type: String, default: null },
   razorpayPaymentId: { type: String, default: null },
   applicantType: {type: String, enum: ['individual', 'family'], default: 'individual'},
   applicantAge: { type: Number, min: 0, max: 120 },

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import API, { API_ORIGIN } from "../api";
+import API from "../api";
+import MedicalDownloadButton from "../components/MedicalDownloadButton";
 
 const AdminDashboard = () => {
   const [applications, setApplications] = useState([]);
@@ -163,14 +164,12 @@ const AdminDashboard = () => {
                           .join(", ") || "None declared"}
                       </p>
                       {app.medicalClearanceDocument && (
-                        <a
-                          href={`${API_ORIGIN}${app.medicalClearanceDocument}`}
-                          target="_blank"
-                          rel="noreferrer"
+                        <MedicalDownloadButton
+                          endpoint={`/documents/applications/${app._id}/clearance`}
                           className="mt-1 inline-block font-bold text-blue-600 underline"
                         >
-                          VIEW CLEARANCE
-                        </a>
+                          Download clearance
+                        </MedicalDownloadButton>
                       )}
                     </td>
                     <td className="p-4">
@@ -269,14 +268,14 @@ const AdminDashboard = () => {
                         ₹{claim.amount}
                       </td>
                       <td className="p-4">
-                        <a
-                          href={`${API_ORIGIN}/${claim.documents?.[0]?.replace(/\\/g, "/")}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-blue-500 underline text-xs font-bold"
-                        >
-                          {claim.documents?.[0] ? "VIEW BILL" : "NO FILE"}
-                        </a>
+                        {claim.documents?.length ? (
+                          <MedicalDownloadButton
+                            endpoint={`/documents/claims/${claim._id}/bills/0`}
+                            className="text-blue-500 underline text-xs font-bold"
+                          >
+                            Download bill
+                          </MedicalDownloadButton>
+                        ) : "No file"}
                       </td>
                       <td
                         className={`p-4 uppercase text-[10px] font-black ${claim.status === "approved" ? "text-green-600" : "text-gray-600"}`}
@@ -371,7 +370,12 @@ const AdminDashboard = () => {
                           </div>
                           <p className="mt-2"><b>Medical conditions:</b> {Object.entries(application.healthDeclaration || {}).filter(([, value]) => value).map(([key]) => key.replace(/([A-Z])/g, " $1")).join(", ") || "None declared"}</p>
                           {application.medicalClearanceDocument && (
-                            <a href={`${API_ORIGIN}${application.medicalClearanceDocument}`} target="_blank" rel="noreferrer" className="mt-2 inline-block font-bold text-blue-600 underline">View clearance</a>
+                            <MedicalDownloadButton
+                              endpoint={`/documents/applications/${application.id}/clearance`}
+                              className="mt-2 inline-block font-bold text-blue-600 underline"
+                            >
+                              Download clearance
+                            </MedicalDownloadButton>
                           )}
                         </article>
                       ))}
@@ -466,8 +470,14 @@ const AdminDashboard = () => {
                             <p><b>Policy payment:</b> {claim.policy?.paymentStatus || "—"}</p>
                           </div>
                           <div className="mt-2 flex flex-wrap gap-3">
-                            {claim.documents?.map((document) => (
-                              <a key={document} href={`${API_ORIGIN}/${document.replace(/\\/g, "/")}`} target="_blank" rel="noreferrer" className="font-bold text-blue-600 underline">View claim document</a>
+                            {claim.documents?.map((document, index) => (
+                              <MedicalDownloadButton
+                                key={document}
+                                endpoint={`/documents/claims/${claim.id}/bills/${index}`}
+                                className="font-bold text-blue-600 underline"
+                              >
+                                Download claim document
+                              </MedicalDownloadButton>
                             ))}
                             {!claim.documents?.length && <span className="text-gray-500">No documents</span>}
                           </div>
