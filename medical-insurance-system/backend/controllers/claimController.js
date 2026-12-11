@@ -27,7 +27,7 @@ exports.fileClaim = async (req, res) => {
       if (!mongoose.isObjectIdOrHexString(hospitalId)) {
         return rejectClaim(400, 'A valid hospital is required.');
       }
-      hospital = await Hospital.findOne({ _id: hospitalId, isActive: { $ne: false } });
+      hospital = await Hospital.findOne({ _id: { $eq: hospitalId }, isActive: { $ne: false } });
       if (!hospital) return rejectClaim(403, 'This hospital is no longer available.');
     }
 
