@@ -34,6 +34,13 @@ const makePolicy = (id = policyId) => ({
 });
 
 describe('Customer Policy APIs', () => {
+  beforeEach(() => {
+    jasmine.clock().install();
+    jasmine.clock().mockDate(new Date('2026-11-01T00:00:00.000Z'));
+  });
+
+  afterEach(() => jasmine.clock().uninstall());
+
   it('returns only the authenticated customer policies', async () => {
     const response = createResponse();
     const policy = makePolicy();
