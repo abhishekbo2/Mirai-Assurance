@@ -102,7 +102,7 @@ router.get('/:provider/callback', loginLimit, async (req, res) => {
   }
 });
 
-router.post('/session', async (req, res) => {
+router.post('/session', loginLimit, async (req, res) => {
   try {
     const { api, frontend } = providers.origins();
     if (req.header('Origin') !== frontend) return res.status(403).json({ msg: 'Invalid sign-in origin.' });
