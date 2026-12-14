@@ -4,6 +4,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const { randomUUID } = require('node:crypto');
+const rateLimit = require('express-rate-limit');
 const Claim = require('../models/Claim');
 const { fileClaim } = require('../controllers/claimController');
 const { protect } = require('../middleware/authMiddleware');
@@ -25,9 +26,16 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage });
 
-router.post('/file', protect, upload.single('bill'), fileClaim);
+const claimRateLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false
+});
 
-router.get('/admin/all', protect, requireRole('admin'), async (req, res) => {
+router.post('/file', claimRateLimiter, protect, upload.single('bill'), fileClaim);
+
+router.get('/admin/all', claimRateLimiter, protect, requireRole('admin'), async (req, res) => {
     try {
         const claims = await Claim.find()
             .populate('user', 'name')
@@ -41,7 +49,7 @@ router.get('/admin/all', protect, requireRole('admin'), async (req, res) => {
     }
 });
 
-router.put('/:id/status', protect, requireRole('admin'), async (req, res) => {
+router.put('/:id/status', claimRateLimiter, protect, requireRole('admin'), async (req, res) => {
     try {
         const { status } = req.body;
         await Claim.findByIdAndUpdate(req.params.id, { status });
@@ -51,7 +59,7 @@ router.put('/:id/status', protect, requireRole('admin'), async (req, res) => {
     }
 });
 
-router.get('/my-claims', protect, async (req, res) => {
+router.get('/my-claims', claimRateLimiter, protect, async (req, res) => {
     try {
         const claims = await Claim.find({ user: req.user.id })
             .sort({ createdAt: -1 }); 
