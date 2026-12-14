@@ -60,8 +60,8 @@ const documentDownloadLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-router.use(protect);
 router.use(documentDownloadLimiter);
+router.use(protect);
 router.get('/applications/:id/clearance', documentRoute(
   Application, 'medicalClearanceDocument', 'medical-clearance', (application) => application.medicalClearanceDocument,
 ));
