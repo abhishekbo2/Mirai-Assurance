@@ -1,5 +1,5 @@
 const express = require('express');
-const jwt = require('jsonwebtoken');
+const { createSession } = require('../../middleware/authMiddleware');
 const mongoose = require('mongoose');
 const { mkdir, writeFile, unlink } = require('node:fs/promises');
 const path = require('node:path');
@@ -39,7 +39,6 @@ describe('Medical document downloads', () => {
   beforeEach(() => {
     previousSecret = process.env.JWT_SECRET;
     process.env.JWT_SECRET = 'test-secret';
-    spyOn(jwt, 'verify').and.callFake((id) => ({ id, authenticationMethod: 'local' }));
     spyOn(User, 'findById').and.callFake(async (id) => ({ _id: id, role: id === 'admin' ? 'admin' : 'customer' }));
     spyOn(Application, 'findOne').and.callFake((filter) => ({
       select: async () => !filter.user || filter.user === owner
@@ -56,7 +55,14 @@ describe('Medical document downloads', () => {
     else process.env.JWT_SECRET = previousSecret;
   });
 
-  const request = (route, token) => fetch(baseUrl + route, token ? { headers: { Authorization: 'Bearer ' + token } } : {});
+  const request = (route, userId) => {
+    const headers = {};
+    if (userId) {
+      const { token } = createSession({ _id: userId, role: userId === 'admin' ? 'admin' : 'customer' });
+      headers.Authorization = 'Bearer ' + token;
+    }
+    return fetch(baseUrl + route, { headers });
+  };
 
   for (const [kind, route, model] of [
     ['clearance', '/applications/' + id + '/clearance', Application],
@@ -75,8 +81,8 @@ describe('Medical document downloads', () => {
     });
 
     it('serves a ' + kind + ' to its owner and an admin as a private attachment', async () => {
-      for (const token of [owner, 'admin']) {
-        const response = await request(route, token);
+      for (const userId of [owner, 'admin']) {
+        const response = await request(route, userId);
         expect(response.status).toBe(200);
         expect(response.headers.get('content-disposition')).toMatch(/^attachment;/);
         expect(response.headers.get('cache-control')).toContain('no-store');

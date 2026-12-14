@@ -1,5 +1,5 @@
 import { Navigate } from "react-router-dom";
-import { getUserRole, isAuthenticated } from "../auth/keycloak";
+import { getUserRole, isAuthenticated } from "../auth/session";
 
 const ProtectedRoute = ({ children, allowedRole }) => {
   const role = getUserRole();

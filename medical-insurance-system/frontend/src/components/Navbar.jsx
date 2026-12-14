@@ -4,17 +4,13 @@ import { User } from "lucide-react";
 import logoImg from "../assets/logo.png";
 import ProfileSidebar from "./ProfileSidebar";
 import API from "../api";
-import {
-  getUserRole,
-  isAuthenticated,
-  isOidcRegistrationFlowActive,
-} from "../auth/keycloak";
+import { getUserRole, isAuthenticated } from "../auth/session";
 
 const Navbar = () => {
   const location = useLocation();
   const role = getUserRole();
   const authenticated = isAuthenticated();
-  const isAuthPage = location.pathname === "/login" || location.pathname === "/signin";
+  const isAuthPage = ["/login", "/signin", "/oidc-complete"].includes(location.pathname);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [profileImage, setProfileImage] = useState(null);
   const [profileAccessReady, setProfileAccessReady] = useState(false);
@@ -22,11 +18,7 @@ const Navbar = () => {
   const profileImageUrl = profileImage || null;
 
   useEffect(() => {
-    if (
-      !authenticated ||
-      isAuthPage ||
-      isOidcRegistrationFlowActive()
-    ) return;
+    if (!authenticated || isAuthPage) return;
 
     API.get("/auth/profile")
       .then((res) => {

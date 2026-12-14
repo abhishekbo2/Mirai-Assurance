@@ -13,7 +13,7 @@ import MyClaims from "./pages/MyClaims";
 import MyPolicies from "./pages/MyPolicies";
 import OidcComplete from "./pages/OidcComplete";
 import SignIn from "./pages/SignIn";
-import { getUserRole, isOidcAuthenticated } from "./auth/keycloak";
+import { dashboardPath, isAuthenticated } from "./auth/session";
 
 const CustomerRoute = ({ children }) => (
   <ProtectedRoute allowedRole="customer">{children}</ProtectedRoute>
@@ -23,31 +23,9 @@ const AdminRoute = ({ children }) => (
   <ProtectedRoute allowedRole="admin">{children}</ProtectedRoute>
 );
 
-const HomeRoute = () => {
-  if (!isOidcAuthenticated()) {
-    return <Landingpage />;
-  }
-
-  const role = getUserRole();
-
-  if (role === "admin") {
-    return <Navigate to="/admin-dashboard" replace />;
-  }
-
-  if (role === "customer") {
-    return <Navigate to="/customer-dashboard" replace />;
-  }
-
-  return (
-    <section className="mx-auto mt-16 max-w-xl rounded-xl bg-white p-6 text-center shadow-lg">
-      <h1 className="text-xl font-bold text-blue-800">Account role is not available</h1>
-      <p className="mt-3 text-gray-600">
-        Your Keycloak sign-in succeeded, but the access token does not contain a
-        customer or admin role. Sign out, then sign in again to refresh your token.
-      </p>
-    </section>
-  );
-};
+const HomeRoute = () => isAuthenticated()
+  ? <Navigate to={dashboardPath()} replace />
+  : <Landingpage />;
 
 function App() {
   return (

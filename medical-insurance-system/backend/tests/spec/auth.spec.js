@@ -1,5 +1,5 @@
 const User = require('../../models/User');
-const { findOrProvisionOidcUser, protect } = require('../../middleware/authMiddleware');
+const { createSession, protect } = require('../../middleware/authMiddleware');
 const requireRole = require('../../middleware/roleMiddleware');
 
 const createResponse = () => ({
@@ -9,31 +9,50 @@ const createResponse = () => ({
   json: jasmine.createSpy('json'),
 });
 
-describe('OIDC authorization middleware', () => {
-  it('signals explicit linking when a verified OIDC email belongs to a local account', async () => {
-    const localAccountQuery = {
-      select: jasmine.createSpy('select').and.returnValue(Promise.resolve({ password: 'hash' })),
-    };
-    spyOn(User, 'findOne').and.returnValues(
-      Promise.resolve(null),
-      Promise.resolve(null),
-      localAccountQuery,
-    );
+describe('Mirai session authorization', () => {
+  let previousSecret;
 
-    let error;
-    try {
-      await findOrProvisionOidcUser(
-        { sub: 'keycloak-subject', email: 'local@example.com', email_verified: true },
-        'customer',
-        'http://issuer.example/realm',
-      );
-    } catch (caughtError) {
-      error = caughtError;
-    }
+  beforeEach(() => {
+    previousSecret = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = 'test-signing-key';
+  });
 
-    expect(error.code).toBe('OIDC_ACCOUNT_LINK_REQUIRED');
-    expect(error.statusCode).toBe(409);
-    expect(User.findOne).toHaveBeenCalledTimes(3);
+  afterEach(() => {
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+
+  it('uses the application role and holds back unreviewed legacy admin grants', async () => {
+    const user = { _id: 'user-id', role: 'admin', oidcSubject: 'legacy-subject' };
+    const { token, user: sessionUser } = createSession(user);
+    spyOn(User, 'findById').and.resolveTo(user);
+    const request = { header: () => 'Bearer ' + token };
+    const next = jasmine.createSpy('next');
+
+    await protect(request, createResponse(), next);
+
+    expect(sessionUser.role).toBe('customer');
+    expect(request.user.role).toBe('customer');
+    expect(next).toHaveBeenCalled();
+  });
+
+  it('preserves local admin access, including reviewed legacy grants', () => {
+    expect(createSession({ _id: 'local-admin', role: 'admin' }).user.role).toBe('admin');
+    expect(createSession({
+      _id: 'legacy-admin', role: 'admin', oidcSubject: 'legacy-subject', legacyKeycloakAdminReviewed: true,
+    }).user.role).toBe('admin');
+  });
+
+  it('rejects upstream bearer tokens at API endpoints', async () => {
+    const jwt = require('jsonwebtoken');
+    const token = jwt.sign({ sub: 'provider-subject' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    const response = createResponse();
+    const next = jasmine.createSpy('next');
+
+    await protect({ header: () => 'Bearer ' + token }, response, next);
+
+    expect(response.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('rejects a request without a Bearer access token', async () => {

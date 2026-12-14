@@ -19,6 +19,7 @@
     "cors": "^2.8.6",
     "dotenv": "^16.6.1",
     "express": "^4.22.1",
+    "express-rate-limit": "^8.7.6",
     "jose": "^6.1.0",
     "jsonwebtoken": "^9.0.2",
     "leaflet": "^1.9.4",
@@ -26,6 +27,7 @@
     "multer": "^2.1.1",
     "node-cron": "^4.2.1",
     "nodemailer": "^6.9.13",
+    "openid-client": "^6.9.1",
     "razorpay": "^2.9.6",
     "react-leaflet": "^5.0.0"
   },

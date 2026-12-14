@@ -1,5 +1,7 @@
 # Mirai Assurance — OIDC / Keycloak Handoff
 
+> Historical Keycloak documentation. Active sign-in uses [Google and Microsoft OIDC](OIDC_PROVIDERS.md).
+
 ## Scope
 
 This document is only about the Keycloak OpenID Connect work. Read `PROJECT_HANDOFF.md` for the full application context.

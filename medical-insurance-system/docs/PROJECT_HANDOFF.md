@@ -10,10 +10,10 @@ Mirai Assurance is a full-stack medical-insurance management application. Custom
 | --- | --- |
 | Frontend | React 19, Vite, Tailwind CSS, React Router, Axios, Lucide icons |
 | Backend | Node.js, Express, Mongoose/MongoDB |
-| Authentication | Local bcrypt + JWT and Keycloak OIDC/JWT (dual-authentication design) |
+| Authentication | Local bcrypt + JWT, Google OIDC, and Microsoft Entra OIDC |
 | Payment | Razorpay Orders API and HMAC signature verification |
 | Maps | Leaflet / React Leaflet with Geoapify configuration |
-| Emails | Nodemailer SMTP for backend notifications; Keycloak SMTP separately for OIDC verification emails |
+| Emails | Nodemailer SMTP for backend notifications |
 | Tests | Jasmine backend test suite |
 
 ## Repository layout
@@ -22,7 +22,7 @@ Mirai Assurance is a full-stack medical-insurance management application. Custom
 medical-insurance-system/
 ├── backend/       Express API, MongoDB models, controllers, routes, tests
 ├── frontend/      React/Vite customer and administrator UI
-├── keycloak/      Local Keycloak Docker configuration, realm import, custom login theme
+├── keycloak/      Historical Keycloak configuration, theme, and source reference
 └── docs/          Handoff and setup documents
 ```
 
@@ -45,7 +45,7 @@ npm run dev
 API default: `http://localhost:1234`  
 Frontend default: `http://localhost:5173`
 
-Keycloak setup is separate; see `docs/OIDC_KEYCLOAK_SETUP.md` and `docs/OIDC_HANDOFF.md`.
+See [Google and Microsoft sign-in](OIDC_PROVIDERS.md) for active provider setup. The historical Keycloak setup is archived under `keycloak/`.
 
 ## Environment variables
 
@@ -65,9 +65,12 @@ SMTP_PORT=<SMTP-port>
 EMAIL_USER=<SMTP-user>
 EMAIL_PASS=<SMTP-password-or-app-password>
 EMAIL_FROM=<sender-address>
-OIDC_ISSUER=http://localhost:8080/realms/mirai-assurance
-OIDC_AUDIENCE=mirai-assurance-frontend
-OIDC_JWKS_URI=http://localhost:8080/realms/mirai-assurance/protocol/openid-connect/certs
+OIDC_API_ORIGIN=http://localhost:1234
+GOOGLE_OIDC_CLIENT_ID=
+GOOGLE_OIDC_CLIENT_SECRET=
+MICROSOFT_OIDC_TENANT_ID=
+MICROSOFT_OIDC_CLIENT_ID=
+MICROSOFT_OIDC_CLIENT_SECRET=
 ```
 
 ### Frontend `.env`
@@ -76,16 +79,13 @@ OIDC_JWKS_URI=http://localhost:8080/realms/mirai-assurance/protocol/openid-conne
 VITE_API_BASE_URL=http://localhost:1234/api
 VITE_RAZORPAY_KEY_ID=<public-Razorpay-key-id>
 VITE_GEOAPIFY_KEY=<public-Geoapify-key>
-VITE_KEYCLOAK_URL=http://localhost:8080
-VITE_KEYCLOAK_REALM=mirai-assurance
-VITE_KEYCLOAK_CLIENT_ID=mirai-assurance-frontend
 ```
 
 ## Main user journeys
 
 ### Customer
 
-1. Registers/signs in using either local email/password or Keycloak OIDC.
+1. Signs in with a Mirai password or a configured Google or Microsoft identity.
 2. Opens **Customer Dashboard** to view/search/filter insurance plans.
 3. Opens a plan detail modal, then explicitly selects **Apply for this Plan**.
 4. Selects individual/family application type, supplies an individual age when required, declares medical conditions, and may upload PDF/JPG/PNG medical-clearance documents.
@@ -109,7 +109,7 @@ VITE_KEYCLOAK_CLIENT_ID=mirai-assurance-frontend
 - `name`, `email` (unique), `role` (`customer` or `admin`)
 - `password`: bcrypt hash for local accounts; intentionally not returned by normal queries
 - `authProvider`: `local`, `oidc`, or `hybrid`
-- `oidcSubject`: stable Keycloak `sub` for OIDC identity linkage
+- External identities use the issuer and stable subject for each linked provider. Legacy Keycloak identity fields are retained for migration.
 - profile image stored as MongoDB `Buffer` plus `contentType`, not as a machine-local image path
 
 ### `InsurancePlan`
@@ -145,7 +145,7 @@ All paths are below `http://localhost:1234/api`.
 | Hospitals | public `GET /hospitals`; admin `POST /hospitals/add` |
 | Admin | customers, unpaid applications, payment reminders, claim-status endpoints under `/admin` |
 
-Protected routes require `Authorization: Bearer <token>`. The backend accepts a local application JWT or a verified Keycloak access token. Admin routes additionally use `roleMiddleware`.
+Protected routes require `Authorization: Bearer <token>`. The backend accepts a local application JWT or a verified Mirai JWT for provider-authenticated sessions. Admin routes additionally use `roleMiddleware`.
 
 ## Payment implementation
 
@@ -164,7 +164,7 @@ Razorpay key ID is public frontend configuration. Razorpay key secret stays back
 
 - Credentials are environment variables; do not commit `.env` files.
 - Passwords are bcrypt hashes; local authentication uses a signed application JWT.
-- OIDC tokens are validated for signature via JWKS, issuer, audience, expiration, verified email, and trusted Keycloak role claims.
+- The OIDC backend verifies the ID token signature, issuer, audience, expiration, and nonce. Mirai assigns roles in its own database.
 - Profile images are stored in the database, which makes them available across devices using the same database/API.
 - Medical-clearance and claim uploads currently use the backend `uploads/` directory. For production, move them to protected object storage and authorize each download.
 - Add database field encryption for highly sensitive PII/medical data and use a managed secret/KMS solution in production.
@@ -175,7 +175,7 @@ Razorpay key ID is public frontend configuration. Razorpay key secret stays back
 
 - Backend Jasmine tests: previously passed with 12 specs.
 - Frontend production Vite build: previously passed.
-- Keycloak end-to-end testing depends on the local Keycloak container, SMTP, roles, and redirect configuration.
+- Live provider testing requires Google and Microsoft credentials, tenant settings, and the registered callbacks.
 
 ## Important files for future work
 
@@ -184,5 +184,5 @@ Razorpay key ID is public frontend configuration. Razorpay key secret stays back
 - `frontend/src/components/PaymentButton.jsx` — Razorpay checkout
 - `backend/controllers/paymentController.js` — order creation and HMAC verification
 - `backend/controllers/applicationController.js` — eligibility, medical declarations and document saving
-- `backend/middleware/authMiddleware.js` — dual local/OIDC token handling
-- `docs/OIDC_HANDOFF.md` — dedicated OIDC implementation and pending work
+- `backend/middleware/authMiddleware.js` — Mirai session JWT verification and application roles
+- `docs/OIDC_PROVIDERS.md` — active provider setup and account migration
