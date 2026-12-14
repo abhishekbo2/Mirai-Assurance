@@ -4,7 +4,8 @@ import API from "../api";
 import PaymentButton from "./PaymentButton";
 import RenewalPaymentButton from "./RenewalPaymentButton";
 import { formatDate, getRenewalAction } from "../pages/renewalUi";
-import { getLocalSession, linkOidcAccount, logout } from "../auth/keycloak";
+import { logout } from "../auth/session";
+import useOidcProviders, { providerLabels } from "../auth/useOidcProviders";
 
 const SectionHeader = ({ icon, label, count, onClick }) => (
   <button
@@ -36,6 +37,10 @@ const ProfileSidebar = ({ isOpen, onClose, onProfileImageChange }) => {
   const [imageError, setImageError] = useState("");
   const [linkError, setLinkError] = useState("");
   const [linking, setLinking] = useState(false);
+  const [linkPassword, setLinkPassword] = useState("");
+  const providers = useOidcProviders(isOpen);
+  const linkedProviders = profileData?.user.linkedProviders || [];
+  const availableLinks = providers.filter((provider) => !linkedProviders.includes(provider));
   const imageInputRef = useRef(null);
 
   const fetchProfile = async () => {
@@ -85,17 +90,16 @@ const ProfileSidebar = ({ isOpen, onClose, onProfileImageChange }) => {
     logout();
   };
 
-  const handleLinkKeycloak = async () => {
+  const handleLinkProvider = async (provider) => {
+    setLinking(true);
+    setLinkError("");
     try {
-      setLinking(true);
-      setLinkError("");
-      const localSession = getLocalSession();
-      const response = await API.post("/auth/link-oidc/start", null, {
-        headers: { "X-Local-Authorization": `Bearer ${localSession.token}` },
-      });
-      await linkOidcAccount(response.data.transactionId, "/customer-dashboard");
-    } catch (linkRequestError) {
-      setLinkError(linkRequestError.message || "Unable to start Keycloak linking.");
+      const { data } = await API.post("/auth/oidc/" + provider + "/link",
+        { password: linkPassword }, { withCredentials: true });
+      setLinkPassword("");
+      window.location.assign(data.url);
+    } catch (requestError) {
+      setLinkError(requestError.response?.data?.msg || "Unable to link this provider.");
       setLinking(false);
     }
   };
@@ -212,20 +216,36 @@ const ProfileSidebar = ({ isOpen, onClose, onProfileImageChange }) => {
               {imageError && (
                 <p className="-mt-4 mb-4 text-sm text-red-600">{imageError}</p>
               )}
-              {getLocalSession() && profileData.user.authProvider === "local" && (
-                <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4">
-                  <p className="font-semibold text-blue-800">Link Keycloak</p>
-                  <p className="mt-1 text-sm text-blue-700">
-                    Sign in to Keycloak to enable both login methods for this account.
-                  </p>
-                  <button
-                    onClick={handleLinkKeycloak}
-                    disabled={linking}
-                    className="mt-3 rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-60"
-                  >
-                    {linking ? "Opening Keycloak..." : "Link Keycloak account"}
-                  </button>
-                  {linkError && <p className="mt-2 text-sm text-red-600">{linkError}</p>}
+              {linkedProviders.length > 0 && (
+                <p className="text-sm text-gray-600">Linked sign-in accounts · {linkedProviders.map((provider) => providerLabels[provider]).join(", ")}</p>
+              )}
+              {availableLinks.length > 0 && profileData.user.authProvider !== "oidc" && (
+                <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+                  <label htmlFor="oidc-link-password" className="block font-semibold text-blue-800">
+                    Enter your Mirai password to link an account
+                  </label>
+                  <input
+                    id="oidc-link-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={linkPassword}
+                    onChange={(event) => setLinkPassword(event.target.value)}
+                    className="mt-2 w-full rounded-lg border bg-white p-2"
+                  />
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {availableLinks.map((provider) => (
+                      <button
+                        key={provider}
+                        type="button"
+                        onClick={() => handleLinkProvider(provider)}
+                        disabled={linking || !linkPassword}
+                        className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-60"
+                      >
+                        Link {providerLabels[provider]}
+                      </button>
+                    ))}
+                  </div>
+                  {linkError && <p role="alert" className="mt-2 text-sm text-red-600">{linkError}</p>}
                 </div>
               )}
               {profileData.user.role === "customer" && (

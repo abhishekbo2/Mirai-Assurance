@@ -1,5 +1,7 @@
 # Keycloak OIDC and JWT setup
 
+> Historical Keycloak documentation. Active sign-in uses [Google and Microsoft OIDC](OIDC_PROVIDERS.md).
+
 ## What changed
 
 The application supports two independent sign-in methods:

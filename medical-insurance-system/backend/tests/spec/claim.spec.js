@@ -1,5 +1,5 @@
 const express = require('express');
-const jwt = require('jsonwebtoken');
+const { createSession } = require('../../middleware/authMiddleware');
 const mongoose = require('mongoose');
 const { readdir, unlink } = require('node:fs/promises');
 const path = require('node:path');
@@ -16,7 +16,6 @@ describe('Claim ownership', () => {
   let server;
   let baseUrl;
   let previousSecret;
-  const token = 'test-token';
 
   beforeAll(async () => {
     const app = express();
@@ -30,8 +29,9 @@ describe('Claim ownership', () => {
   });
 
   beforeEach(() => {
-    spyOn(jwt, 'verify').and.returnValue({ id: userId, authenticationMethod: 'local' });
-    spyOn(User, 'findById').and.resolveTo({ _id: userId, role: 'customer' });
+    const user = Promise.resolve({ _id: userId, role: 'customer' });
+    const userQuery = Object.assign(user, { select: () => user });
+    spyOn(User, 'findById').and.returnValue(userQuery);
     previousSecret = process.env.JWT_SECRET;
     process.env.JWT_SECRET = 'test-secret';
   });
@@ -46,6 +46,7 @@ describe('Claim ownership', () => {
     body.set('applicationId', applicationId);
     body.set('amount', '100');
     body.set('bill', new Blob(['bill']), 'test-bill.pdf');
+    const { token } = createSession({ _id: userId, role: 'customer' });
     return fetch(baseUrl + '/api/claims/file', { method: 'POST', body, headers: { Authorization: 'Bearer ' + token } });
   };
 
@@ -58,7 +59,7 @@ describe('Claim ownership', () => {
     await response.json();
 
     expect(response.status).toBe(404);
-    expect(Application.exists).toHaveBeenCalledWith({ _id: applicationId, user: userId });
+    expect(Application.exists).toHaveBeenCalledWith({ _id: { $eq: applicationId }, user: userId });
     expect(Claim.prototype.save).not.toHaveBeenCalled();
     expect(await readdir(uploads)).toEqual(originalFiles);
   });

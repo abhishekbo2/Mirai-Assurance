@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import API from "../api";
-import { getOidcDashboardPath, isAuthenticated, registerWithOidc } from "../auth/keycloak";
+import { dashboardPath, isAuthenticated } from "../auth/session";
+import OidcButtons from "../components/OidcButtons";
 
 const SignIn = () => {
   const [formData, setFormData] = useState({ name: "", email: "", password: "", confirmPassword: "" });
@@ -14,7 +15,7 @@ const SignIn = () => {
 
   useEffect(() => {
     if (isAuthenticated()) {
-      navigate(getOidcDashboardPath(), { replace: true });
+      navigate(dashboardPath(), { replace: true });
     }
   }, [navigate]);
 
@@ -85,8 +86,7 @@ const SignIn = () => {
           <button type="submit" disabled={loading} className="w-full rounded-xl bg-blue-600 py-3 font-bold text-white transition hover:bg-blue-700 disabled:opacity-60">{loading ? "Creating account..." : "Register"}</button>
         </form>
         {error && <p className="mt-3 text-center text-sm font-medium text-red-600">{error}</p>}
-        <div className="my-6 flex items-center gap-3 text-sm text-gray-500"><span className="h-px flex-1 bg-gray-200" />OR<span className="h-px flex-1 bg-gray-200" /></div>
-        <button type="button" onClick={() => registerWithOidc("/customer-dashboard")} className="w-full rounded-xl border border-blue-600 py-3 font-bold text-blue-700 transition hover:bg-blue-50">Register with Keycloak</button>
+        <OidcButtons />
         <p className="mt-6 text-center text-sm text-gray-600">Already registered? <Link to="/login" className="font-bold text-blue-600 hover:underline">Sign in</Link></p>
       </section>
     </main>

@@ -1,6 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const path = require('node:path');
+const rateLimit = require('express-rate-limit');
 const Application = require('../models/Application');
 const Claim = require('../models/Claim');
 const { protect } = require('../middleware/authMiddleware');
@@ -52,6 +53,14 @@ function documentRoute(Model, select, directory, getStoredPath) {
   };
 }
 
+const documentDownloadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+router.use(documentDownloadLimiter);
 router.use(protect);
 router.get('/applications/:id/clearance', documentRoute(
   Application, 'medicalClearanceDocument', 'medical-clearance', (application) => application.medicalClearanceDocument,

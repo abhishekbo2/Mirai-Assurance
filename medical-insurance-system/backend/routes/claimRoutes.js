@@ -4,6 +4,8 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const { randomUUID } = require('node:crypto');
+const rateLimit = require('express-rate-limit');
+const rateLimit = require('express-rate-limit');
 const Claim = require('../models/Claim');
 const { fileClaim } = require('../controllers/claimController');
 const { protect } = require('../middleware/authMiddleware');
@@ -24,16 +26,30 @@ const storage = multer.diskStorage({
 });
 
 const upload = multer({ storage });
+const claimRoutesLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false
+});
+const claimRateLimiter = rateLimit({
+router.post('/file', protect, claimRoutesLimiter, upload.single('bill'), fileClaim);
 
-router.post('/file', protect, upload.single('bill'), fileClaim);
+router.get('/admin/all', protect, requireRole('admin'), claimRoutesLimiter, async (req, res) => {
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false
+});
 
-router.get('/admin/all', protect, requireRole('admin'), async (req, res) => {
+router.post('/file', claimRateLimiter, protect, upload.single('bill'), fileClaim);
+
+router.get('/admin/all', claimRateLimiter, protect, requireRole('admin'), async (req, res) => {
     try {
         const claims = await Claim.find()
             .populate('user', 'name')
             .populate('policy'); 
             
-        console.log("Admin Claims Found:", claims.length);
+router.put('/:id/status', protect, requireRole('admin'), claimRoutesLimiter, async (req, res) => {
         res.json(claims);
     } catch (err) {
         console.error("ADMIN FETCH ERROR:", err);
@@ -41,9 +57,9 @@ router.get('/admin/all', protect, requireRole('admin'), async (req, res) => {
     }
 });
 
-router.put('/:id/status', protect, requireRole('admin'), async (req, res) => {
+router.put('/:id/status', claimRateLimiter, protect, requireRole('admin'), async (req, res) => {
     try {
-        const { status } = req.body;
+router.get('/my-claims', protect, claimRoutesLimiter, async (req, res) => {
         await Claim.findByIdAndUpdate(req.params.id, { status });
         res.json({ msg: "Claim status updated" });
     } catch (err) {
@@ -51,7 +67,7 @@ router.put('/:id/status', protect, requireRole('admin'), async (req, res) => {
     }
 });
 
-router.get('/my-claims', protect, async (req, res) => {
+router.get('/my-claims', claimRateLimiter, protect, async (req, res) => {
     try {
         const claims = await Claim.find({ user: req.user.id })
             .sort({ createdAt: -1 }); 

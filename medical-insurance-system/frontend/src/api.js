@@ -1,9 +1,5 @@
 import axios from 'axios';
-import {
-  getLocalSession,
-  getOidcAccessToken,
-  isOidcRegistrationFlowActive,
-} from './auth/keycloak';
+import { getSession } from './auth/session';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
@@ -15,10 +11,8 @@ export const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, '');
 
 const API = axios.create({ baseURL: API_BASE_URL });
 
-API.interceptors.request.use(async (req) => {
-  if (isOidcRegistrationFlowActive()) return req;
-
-  const token = await getOidcAccessToken() || getLocalSession()?.token;
+API.interceptors.request.use((req) => {
+  const token = getSession()?.token;
   if (token) {
     req.headers.Authorization = `Bearer ${token}`;
   }

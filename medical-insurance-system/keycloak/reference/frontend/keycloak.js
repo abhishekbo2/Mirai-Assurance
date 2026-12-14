@@ -1,3 +1,4 @@
+// Historical browser adapter and callback. This reference is outside the active frontend build.
 import Keycloak from "keycloak-js";
 
 const keycloakUrl = import.meta.env.VITE_KEYCLOAK_URL;

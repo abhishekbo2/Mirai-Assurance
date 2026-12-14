@@ -9,8 +9,12 @@ connectDB();
 require('./models/User');
 require('./utils/renewalCron');
 require('./models/InsurancePlan');
+// Set only when every incoming request crosses the configured number of trusted proxy hops.
+const proxyHops = process.env.TRUST_PROXY_HOPS;
+if (proxyHops && /^[1-9]$/.test(proxyHops)) app.set('trust proxy', Number(proxyHops));
 app.use(cors({
-  origin: process.env.FRONTEND_ORIGIN || 'http://localhost:5173',
+  origin: process.env.FRONTEND_ORIGIN?.replace(/\/$/, '') || 'http://localhost:5173',
+  credentials: true,
   exposedHeaders: ['Content-Disposition'],
 }));
 app.use(express.json());
