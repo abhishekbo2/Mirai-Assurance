@@ -65,7 +65,7 @@ router.get('/providers', (req, res) => res.json(providers.availableProviders()))
 router.get('/:provider/start', loginLimit, (req, res) => start(req, res));
 router.post('/:provider/link', loginLimit, protect, (req, res) => start(req, res, true));
 
-router.get('/:provider/callback', async (req, res) => {
+router.get('/:provider/callback', loginLimit, async (req, res) => {
   let destination;
   try {
     const { api, frontend } = providers.origins();
