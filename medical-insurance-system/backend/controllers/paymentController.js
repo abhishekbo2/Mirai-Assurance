@@ -20,19 +20,38 @@ const getRazorpayClient = () => {
   });
 };
 
-const getVerifiedAmount = async (orderId, paymentId) => {
-  const razorpay = module.exports.getRazorpayClient();
-  const payment = await razorpay.payments.fetch(paymentId);
-  if (payment?.amount) {
-    return { amount: Number(payment.amount) / 100, currency: payment.currency || 'INR', status: payment.status };
+// Razorpay receipts are limited to 40 characters.
+const makeReceipt = (prefix, id) => prefix + '_' + id + '_' + crypto.randomBytes(5).toString('hex');
+
+const toMinorUnits = (amount) => Math.round(Number(amount) * 100);
+
+const isPositiveMinorAmount = (amount) => Number.isSafeInteger(amount) && amount > 0;
+
+const hasValidSignature = (orderId, paymentId, signature) => {
+  if (![orderId, paymentId, signature].every((value) => typeof value === 'string' && value)) {
+    return false;
+  }
+  const expected = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+    .update(orderId + '|' + paymentId).digest('hex');
+  const received = Buffer.from(signature, 'utf8');
+  return received.length === expected.length && crypto.timingSafeEqual(received, Buffer.from(expected, 'utf8'));
+};
+
+const matchesQuote = (payment, quote) => isPositiveMinorAmount(quote.amount)
+  && typeof quote.currency === 'string'
+  && quote.currency.length === 3
+  && payment.amount === quote.amount
+  && payment.currency === quote.currency;
+
+const getInitialQuote = async (application) => {
+  if (application.razorpayOrderAmount != null || application.razorpayOrderCurrency != null) {
+    return { amount: application.razorpayOrderAmount, currency: application.razorpayOrderCurrency };
   }
 
-  const order = await razorpay.orders.fetch(orderId);
-  if (order?.amount) {
-    return { amount: Number(order.amount) / 100, currency: order.currency || 'INR', status: order.status };
-  }
-
-  throw new Error('Verified payment amount is unavailable.');
+  // Orders created by earlier versions have a persisted ID but no local quote.
+  const order = await module.exports.getRazorpayClient().orders.fetch(application.razorpayOrderId);
+  if (order?.id === application.razorpayOrderId && order.currency === 'INR') return order;
+  return {};
 };
 
 const getOwnedRenewal = async (renewalId, userId) => {
@@ -96,7 +115,7 @@ exports.createRenewalOrder = async (req, res) => {
     }
 
     const amount = Number(renewal.premiumAmount);
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (!isPositiveMinorAmount(toMinorUnits(amount))) {
       return res.status(400).json({ msg: 'The renewal premium is invalid.' });
     }
 
@@ -107,17 +126,17 @@ exports.createRenewalOrder = async (req, res) => {
     if (existingPayment?.providerOrderId) {
       return res.status(200).json({
         id: existingPayment.providerOrderId,
-        amount: Math.round(amount * 100),
-        currency: existingPayment.currency || renewal.currency || 'INR',
+        amount: toMinorUnits(existingPayment.amount),
+        currency: existingPayment.currency,
         renewalId: renewal._id,
       });
     }
 
     const currency = renewal.currency || 'INR';
     const order = await module.exports.getRazorpayClient().orders.create({
-      amount: Math.round(amount * 100),
+      amount: toMinorUnits(amount),
       currency,
-      receipt: `renewal_${renewal._id}_${Date.now()}`,
+      receipt: makeReceipt('ren', renewal._id),
     });
     await createRenewalPayment(renewal, req.user.id, amount, currency, order.id);
     res.status(200).json(order);
@@ -139,7 +158,8 @@ exports.verifyRenewalPayment = async (req, res) => {
     });
 
     if (renewal.status === 'COMPLETED') {
-      if (payment?.providerPaymentId === razorpay_payment_id) {
+      if (payment?.status === 'PAID' && payment.providerOrderId === razorpay_order_id
+        && payment.providerPaymentId === razorpay_payment_id) {
         return res.status(200).json({ msg: 'Renewal Payment Already Verified', policyId: renewal.policy?._id || renewal.policy });
       }
       return res.status(400).json({ msg: 'This renewal has already been completed.' });
@@ -152,36 +172,25 @@ exports.verifyRenewalPayment = async (req, res) => {
       return res.status(400).json({ msg: 'Renewal payment order was not found.' });
     }
 
-    const sign = `${razorpay_order_id}|${razorpay_payment_id}`;
-    const expectedSign = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-      .update(sign)
-      .digest('hex');
-    const receivedSignature = Buffer.from(razorpay_signature || '', 'utf8');
-    const expectedSignature = Buffer.from(expectedSign, 'utf8');
-    const isValidSignature = receivedSignature.length === expectedSignature.length
-      && crypto.timingSafeEqual(receivedSignature, expectedSignature);
+    if (!hasValidSignature(payment.providerOrderId, razorpay_payment_id, razorpay_signature)) {
+      return res.status(400).json({ msg: 'Invalid Signature' });
+    }
 
-    if (!isValidSignature) return res.status(400).json({ msg: 'Invalid Signature' });
-
-    const paymentDetails = await getVerifiedAmount(razorpay_order_id, razorpay_payment_id);
-    if (paymentDetails.status && paymentDetails.status !== 'captured') {
-      const status = paymentDetails.status === 'failed' ? 'FAILED' : 'PENDING';
-      const paymentStatusUpdate = { $set: { status } };
-      if (status === 'FAILED') {
-        paymentStatusUpdate.$set.failureMessage = 'Razorpay payment failed.';
-        paymentStatusUpdate.$set.failedAt = new Date();
-      }
-      await Payment.updateOne(
-        { _id: payment._id },
-        paymentStatusUpdate,
-      );
+    const paymentDetails = await module.exports.getRazorpayClient().payments.fetch(razorpay_payment_id);
+    if (paymentDetails?.id !== razorpay_payment_id || paymentDetails.order_id !== payment.providerOrderId) {
+      return res.status(400).json({ msg: 'Razorpay payment does not match this order.' });
+    }
+    if (paymentDetails.status !== 'captured') {
+      const failed = paymentDetails.status === 'failed';
+      const fields = failed
+        ? { status: 'FAILED', failureMessage: 'Razorpay payment failed.', failedAt: new Date() }
+        : { status: 'PENDING' };
+      await Payment.updateOne({ _id: payment._id, status: { $ne: 'PAID' } }, { $set: fields });
       return res.status(400).json({ msg: 'Renewal payment is not captured.' });
     }
 
-    const expectedAmount = Number(renewal.premiumAmount);
-    if (Math.round(paymentDetails.amount * 100) !== Math.round(expectedAmount * 100)) {
-      return res.status(400).json({ msg: 'Renewal payment amount does not match the renewal premium.' });
+    if (!matchesQuote(paymentDetails, { amount: toMinorUnits(payment.amount), currency: payment.currency })) {
+      return res.status(400).json({ msg: 'Renewal payment amount or currency does not match the order.' });
     }
 
     await Payment.updateOne(
@@ -370,19 +379,21 @@ exports.createOrder = async (req, res) => {
       return res.status(400).json({ msg: 'This application is not eligible for payment.' });
     }
 
-    const finalAmount = Number(application.plan?.premium);
-    if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
+    const finalAmount = toMinorUnits(application.plan?.premium);
+    if (!isPositiveMinorAmount(finalAmount)) {
       return res.status(400).json({ msg: 'The plan premium is invalid.' });
     }
 
     const options = {
-      amount: Math.round(finalAmount * 100),
+      amount: finalAmount,
       currency: "INR",
-      receipt: `application_${application._id}_${Date.now()}`,
+      receipt: makeReceipt('app', application._id),
     };
 
-    const order = await getRazorpayClient().orders.create(options);
+    const order = await module.exports.getRazorpayClient().orders.create(options);
     application.razorpayOrderId = order.id;
+    application.razorpayOrderAmount = options.amount;
+    application.razorpayOrderCurrency = options.currency;
     await application.save();
     res.status(200).json(order);
   } catch (err) {
@@ -414,49 +425,45 @@ exports.verifyPayment = async (req, res) => {
       return res.status(400).json({ msg: 'Payment order does not match this application.' });
     }
 
-    if (application.paymentStatus === 'paid') {
-      if (application.razorpayPaymentId !== razorpay_payment_id) {
-        return res.status(400).json({ msg: 'This application has already been paid.' });
-      }
-
-      const policy = await Policy.findOne({ application: application._id });
-      if (policy) {
-        const paymentDetails = await getVerifiedAmount(razorpay_order_id, razorpay_payment_id);
-        await createInitialPolicyAndPayment(application, paymentDetails, razorpay_payment_id, razorpay_order_id);
-        if (!application.policy) {
-          application.policy = policy._id;
-          await application.save();
-        }
-        res.status(200).json({ msg: "Payment Already Verified", policyId: policy._id });
-        return;
-      }
+    const alreadyPaid = application.paymentStatus === 'paid';
+    if (alreadyPaid && application.razorpayPaymentId !== razorpay_payment_id) {
+      return res.status(400).json({ msg: 'This application has already been paid.' });
     }
 
-    const sign = razorpay_order_id + "|" + razorpay_payment_id;
-    const expectedSign = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-      .update(sign.toString())
-      .digest("hex");
+    if (!hasValidSignature(application.razorpayOrderId, razorpay_payment_id, razorpay_signature)) {
+      return res.status(400).json({ msg: 'Invalid Signature' });
+    }
 
-    const receivedSignature = Buffer.from(razorpay_signature || '', 'utf8');
-    const expectedSignature = Buffer.from(expectedSign, 'utf8');
-    const isValidSignature =
-      receivedSignature.length === expectedSignature.length &&
-      crypto.timingSafeEqual(receivedSignature, expectedSignature);
+    const payment = await module.exports.getRazorpayClient().payments.fetch(razorpay_payment_id);
+    if (payment?.id !== razorpay_payment_id || payment.order_id !== application.razorpayOrderId) {
+      return res.status(400).json({ msg: 'Razorpay payment does not match this order.' });
+    }
+    if (payment.status !== 'captured') {
+      return res.status(400).json({ msg: 'Razorpay payment is not captured.' });
+    }
 
-    if (isValidSignature) {
-      const paymentDetails = await getVerifiedAmount(razorpay_order_id, razorpay_payment_id);
+    const quote = await getInitialQuote(application);
+    if (!matchesQuote(payment, quote)) {
+      return res.status(400).json({ msg: 'Payment amount or currency does not match the order.' });
+    }
+
+    if (!alreadyPaid) {
       application.paymentStatus = 'paid';
       application.paymentDate = new Date();
       application.razorpayPaymentId = razorpay_payment_id;
       await application.save();
-      const policy = await createInitialPolicyAndPayment(application, paymentDetails, razorpay_payment_id, razorpay_order_id);
+    }
+
+    const paymentDetails = { amount: payment.amount / 100, currency: payment.currency };
+    const policy = await createInitialPolicyAndPayment(application, paymentDetails, razorpay_payment_id, razorpay_order_id);
+    if (!application.policy) {
       application.policy = policy._id;
       await application.save();
-      res.status(200).json({ msg: "Payment Verified", policyId: policy._id });
-    } else {
-      res.status(400).json({ msg: "Invalid Signature" });
     }
+    res.status(200).json({
+      msg: alreadyPaid ? 'Payment Already Verified' : 'Payment Verified',
+      policyId: policy._id,
+    });
   } catch (err) {
     res.status(500).json({ msg: "Verification failed" });
   }

@@ -4,6 +4,7 @@ const Application = require('../models/Application');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { randomUUID } = require('node:crypto');
 
 const { applyForPlan, getMyApplications } = require('../controllers/applicationController');
 const { protect } = require('../middleware/authMiddleware'); 
@@ -15,7 +16,7 @@ fs.mkdirSync(clearanceDirectory, { recursive: true });
 const upload = multer({
     storage: multer.diskStorage({
         destination: (req, file, cb) => cb(null, clearanceDirectory),
-        filename: (req, file, cb) => cb(null, `${Date.now()}-${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')}`)
+        filename: (req, file, cb) => cb(null, `${randomUUID()}-${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120)}`)
     }),
     fileFilter: (req, file, cb) => {
         const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];

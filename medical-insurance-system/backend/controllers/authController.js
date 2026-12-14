@@ -206,7 +206,7 @@ exports.getProfile = async (req, res) => {
 
         // Get user's claims
         const claims = await Claim.find({ user: userId })
-            .populate('policy')
+            .populate({ path: 'policy', match: { user: userId }, select: 'plan status paymentStatus' })
             .sort({ _id: -1 });
 
         console.log('Profile fetched successfully for user:', user.email);

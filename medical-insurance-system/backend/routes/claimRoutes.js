@@ -3,13 +3,13 @@ const router = express.Router();
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const mongoose = require('mongoose');
+const { randomUUID } = require('node:crypto');
 const Claim = require('../models/Claim');
-const Hospital = require('../models/Hospital');
+const { fileClaim } = require('../controllers/claimController');
 const { protect } = require('../middleware/authMiddleware');
 const requireRole = require('../middleware/roleMiddleware');
 
-const uploadDir = 'uploads/claims';
+const uploadDir = path.resolve(__dirname, '../uploads/claims');
 if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
 }
@@ -19,46 +19,13 @@ const storage = multer.diskStorage({
         cb(null, uploadDir);
     },
     filename: (req, file, cb) => {
-        cb(null, Date.now() + '-' + file.originalname);
+        cb(null, randomUUID() + '-' + file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120));
     }
 });
 
 const upload = multer({ storage });
 
-router.post('/file', protect, upload.single('bill'), async (req, res) => {
-    try {
-        const { applicationId, amount, type, hospitalId } = req.body;
-        
-        if (!req.file) return res.status(400).json({ msg: "Please upload a bill" });
-
-        let hospital;
-        if (hospitalId) {
-            if (!mongoose.Types.ObjectId.isValid(hospitalId)) {
-                return res.status(400).json({ msg: "A valid hospital is required." });
-            }
-            hospital = await Hospital.findOne({ _id: hospitalId, isActive: { $ne: false } });
-            if (!hospital) return res.status(403).json({ msg: "This hospital is no longer available." });
-        }
-
-        const normalizedPath = req.file.path.replace(/\\/g, '/');
-
-        const newClaim = new Claim({
-            user: req.user.id,
-            policy: applicationId,
-            type: type || 'Cashless',
-            amount: Number(amount),
-            documents: [normalizedPath],
-            status: 'Pending',
-            ...(hospital ? { hospital: hospital._id } : {}),
-        });
-
-        await newClaim.save();
-        res.status(201).json({ msg: "Claim filed successfully" });
-    } catch (err) {
-        console.error("DETAILED ERROR:", err);
-        res.status(500).json({ msg: "Server Error", details: err.message });
-    }
-});
+router.post('/file', protect, upload.single('bill'), fileClaim);
 
 router.get('/admin/all', protect, requireRole('admin'), async (req, res) => {
     try {

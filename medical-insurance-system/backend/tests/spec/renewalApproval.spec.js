@@ -29,8 +29,12 @@ const makeRenewal = (status = 'LATE_APPROVAL_REQUIRED') => ({
 
 describe('Late-renewal approval workflow', () => {
   beforeEach(() => {
+    jasmine.clock().install();
+    jasmine.clock().mockDate(new Date('2026-09-15T00:00:00.000Z'));
     spyOn(notificationService, 'safelyRecordNotification').and.resolveTo(null);
   });
+
+  afterEach(() => jasmine.clock().uninstall());
 
   it('allows a customer to submit one valid late-renewal request', async () => {
     const response = createResponse();

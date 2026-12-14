@@ -29,7 +29,7 @@ const makeRenewal = (status = 'RENEWAL_WINDOW_OPEN') => ({
 
 const makeRazorpayClient = (payment = { amount: 275000, currency: 'INR', status: 'captured' }) => ({
   orders: { create: jasmine.createSpy('createOrder').and.resolveTo({ id: 'order_1', amount: 275000, currency: 'INR' }) },
-  payments: { fetch: jasmine.createSpy('fetchPayment').and.resolveTo(payment) },
+  payments: { fetch: jasmine.createSpy('fetchPayment').and.resolveTo({ id: 'payment_1', order_id: 'order_1', ...payment }) },
 });
 
 describe('Normal Renewal Payment', () => {
@@ -121,7 +121,7 @@ describe('Normal Renewal Payment', () => {
       razorpay_signature: 'valid_signature',
     };
     const renewal = makeRenewal('GRACE_PERIOD');
-    const payment = { _id: 'payment_record_1', providerOrderId: 'order_1', status: 'ORDER_CREATED' };
+    const payment = { _id: 'payment_record_1', providerOrderId: 'order_1', status: 'ORDER_CREATED', amount: 2750, currency: 'INR' };
     spyOn(Renewal, 'findOne').and.resolveTo(renewal);
     spyOn(Payment, 'findOne').and.resolveTo(payment);
     spyOn(Payment, 'updateOne').and.resolveTo({ acknowledged: true, matchedCount: 1 });
@@ -184,7 +184,7 @@ describe('Normal Renewal Payment', () => {
       razorpay_signature: 'valid_signature',
     };
     const renewal = makeRenewal('RENEWAL_WINDOW_OPEN');
-    const payment = { _id: 'payment_record_1', providerOrderId: 'order_1', status: 'ORDER_CREATED' };
+    const payment = { _id: 'payment_record_1', providerOrderId: 'order_1', status: 'ORDER_CREATED', amount: 2750, currency: 'INR' };
     razorpayClient = makeRazorpayClient({ amount: 275000, currency: 'INR', status: 'pending' });
     paymentController.getRazorpayClient.and.returnValue(razorpayClient);
     spyOn(Renewal, 'findOne').and.resolveTo(renewal);
@@ -196,12 +196,41 @@ describe('Normal Renewal Payment', () => {
     await paymentController.verifyRenewalPayment(request, response);
 
     expect(Payment.updateOne).toHaveBeenCalledWith(
-      { _id: payment._id },
+      { _id: payment._id, status: { $ne: 'PAID' } },
       { $set: { status: 'PENDING' } },
     );
     expect(Policy.updateOne).not.toHaveBeenCalled();
     expect(response.status).toHaveBeenCalledWith(400);
   });
+
+  for (const [description, overrides] of [
+    ['wrong amount', { amount: 274999 }],
+    ['wrong currency', { currency: 'USD' }],
+    ['a different order', { order_id: 'other_order' }],
+  ]) {
+    it('does not renew a policy when the provider reports ' + description, async () => {
+      request.body = {
+        renewalId: 'renewal_1', razorpay_order_id: 'order_1',
+        razorpay_payment_id: 'payment_1', razorpay_signature: 'valid_signature',
+      };
+      spyOn(Renewal, 'findOne').and.resolveTo(makeRenewal());
+      spyOn(Payment, 'findOne').and.resolveTo({
+        _id: 'payment_record_1', providerOrderId: 'order_1', status: 'ORDER_CREATED', amount: 2750, currency: 'INR',
+      });
+      spyOn(Payment, 'updateOne');
+      spyOn(Policy, 'updateOne');
+      configureValidSignature();
+      paymentController.getRazorpayClient.and.returnValue(
+        makeRazorpayClient({ amount: 275000, status: 'captured', currency: 'INR', ...overrides }),
+      );
+
+      await paymentController.verifyRenewalPayment(request, response);
+
+      expect(response.status).toHaveBeenCalledWith(400);
+      expect(Payment.updateOne).not.toHaveBeenCalled();
+      expect(Policy.updateOne).not.toHaveBeenCalled();
+    });
+  }
 
   it('allows an approved late renewal to pay within its seven-day deadline', async () => {
     request.body = { renewalId: 'renewal_1' };
